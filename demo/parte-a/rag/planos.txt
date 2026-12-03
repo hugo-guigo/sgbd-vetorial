@@ -1,0 +1,39 @@
+Planos do PostgreSQL para a busca do RAG (142 linhas). Gerado com EXPLAIN (COSTS OFF).
+
+== Sem filtro: a tabela é pequena, o planejador prefere ler tudo e ordenar (busca exata)
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Limit
+   InitPlan 1
+     ->  Seq Scan on trechos trechos_1
+           Filter: (artigo = 73)
+   ->  Sort
+         Sort Key: ((trechos.embedding <=> (InitPlan 1).col1))
+         ->  Seq Scan on trechos
+(7 rows)
+
+== Consulta híbrida: o filtro usa o B-tree de capitulo e só as linhas do capítulo são ordenadas (exata)
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Limit
+   InitPlan 1
+     ->  Seq Scan on trechos trechos_1
+           Filter: (artigo = 73)
+   ->  Sort
+         Sort Key: ((trechos.embedding <=> (InitPlan 1).col1))
+         ->  Index Scan using trechos_capitulo_idx on trechos
+               Index Cond: (capitulo = 'Capítulo IV'::text)
+(8 rows)
+
+== Com enable_seqscan = off: o mesmo SQL passa a usar o índice HNSW (aproximado)
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Limit
+   InitPlan 1
+     ->  Seq Scan on trechos trechos_1
+           Disabled: true
+           Filter: (artigo = 73)
+   ->  Index Scan using trechos_embedding_idx on trechos
+         Order By: (embedding <=> (InitPlan 1).col1)
+(7 rows)
+

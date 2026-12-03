@@ -1,0 +1,22 @@
+# pgvector 0.8.7 sobre o PostgreSQL 18 (imagem oficial do projeto pgvector).
+# Porta 5434 no computador, para não chocar com outro Postgres local.
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18
+    # A criação de índice em paralelo usa memória compartilhada do tamanho de maintenance_work_mem;
+    # o padrão do Docker (64 MB) não basta para o HNSW de 50 mil vetores.
+    shm_size: 512mb
+    environment:
+      POSTGRES_USER: sgbd
+      POSTGRES_PASSWORD: sgbd
+      POSTGRES_DB: vetorial
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - dados:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sgbd -d vetorial"]
+      interval: 2s
+      retries: 30
+volumes:
+  dados:
