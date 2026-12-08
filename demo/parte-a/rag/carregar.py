@@ -27,7 +27,8 @@ def main() -> None:
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("CREATE EXTENSION IF NOT EXISTS vector")
         register_vector(c)
-        c.execute("DROP TABLE IF EXISTS trechos")
+        # CASCADE: a parte B liga paragrafos a trechos por chave estrangeira (só a restrição é removida)
+        c.execute("DROP TABLE IF EXISTS trechos CASCADE")
         c.execute(f"""CREATE TABLE trechos (
             id text PRIMARY KEY,
             capitulo text NOT NULL,

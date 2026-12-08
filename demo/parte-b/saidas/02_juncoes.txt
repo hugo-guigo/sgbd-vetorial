@@ -1,0 +1,199 @@
+-- =====================================================================================
+-- 02. Junções: o vetor participa de JOINs como qualquer outra coluna
+-- Contraste: SGBDs vetoriais especializados (Pinecone, Qdrant, Milvus, Chroma) em geral não têm JOIN;
+-- a aplicação busca numa coleção e completa os dados em outra consulta (ou guarda tudo desnormalizado).
+-- =====================================================================================
+\pset null '(nulo)'
+Null display is "(nulo)".
+-- ---------- 1. Junção relacional + ordenação por similaridade ----------
+-- trechos (com vetor) JOIN capitulos (tabela comum, chave estrangeira) JOIN perguntas (vetor da consulta)
+SELECT t.artigo, c.capitulo, left(c.titulo, 45) AS titulo_do_capitulo,
+       round((t.embedding <=> p.embedding)::numeric, 3) AS distancia
+FROM trechos t
+JOIN capitulos c ON c.capitulo = t.capitulo
+JOIN perguntas p ON p.id = 'frequencia'
+ORDER BY t.embedding <=> p.embedding
+LIMIT 5;
+ artigo |   capitulo   |              titulo_do_capitulo               | distancia 
+--------+--------------+-----------------------------------------------+-----------
+     89 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.142
+     88 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.143
+     87 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.144
+     54 | Capítulo III | Da Oferta de Turma, Da Matrícula, Do Cancelam |     0.145
+     90 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.155
+(5 rows)
+
+-- ---------- 2. Junção de vizinhos mais próximos (kNN join) com LATERAL ----------
+-- Para CADA pergunta, os 2 artigos mais parecidos. O LATERAL roda a subconsulta uma vez por linha externa,
+-- e cada execução é um "ORDER BY distância LIMIT k", que o índice HNSW sabe responder.
+SELECT p.id AS pergunta, v.artigo, v.distancia
+FROM perguntas p
+CROSS JOIN LATERAL (
+    SELECT t.artigo, round((t.embedding <=> p.embedding)::numeric, 3) AS distancia
+    FROM trechos t
+    ORDER BY t.embedding <=> p.embedding
+    LIMIT 2
+) v
+ORDER BY p.id, v.distancia;
+    pergunta     | artigo | distancia 
+-----------------+--------+-----------
+ colacao         |    124 |     0.123
+ colacao         |    125 |     0.135
+ estagio         |     66 |     0.133
+ estagio         |     65 |     0.135
+ exclusao        |    115 |     0.125
+ exclusao        |     91 |     0.134
+ frequencia      |     89 |     0.142
+ frequencia      |     88 |     0.143
+ gestante        |    117 |     0.113
+ gestante        |    117 |     0.113
+ nota            |     82 |     0.133
+ nota            |    104 |     0.140
+ reprovacao      |    107 |     0.142
+ reprovacao      |    115 |     0.149
+ segunda_chamada |     84 |     0.134
+ segunda_chamada |     83 |     0.142
+ trancamento     |     72 |     0.126
+ trancamento     |     73 |     0.128
+(18 rows)
+
+-- Plano: laço aninhado; do lado de dentro, o planejador escolhe pelo custo (tabela pequena: Seq Scan + Sort).
+EXPLAIN (COSTS OFF)
+SELECT p.id, v.artigo FROM perguntas p
+CROSS JOIN LATERAL (SELECT t.artigo FROM trechos t ORDER BY t.embedding <=> p.embedding LIMIT 2) v;
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Nested Loop
+   ->  Seq Scan on perguntas p
+   ->  Limit
+         ->  Sort
+               Sort Key: ((t.embedding <=> p.embedding))
+               ->  Seq Scan on trechos t
+(6 rows)
+
+-- Forçando o índice (como aconteceria com milhares de linhas): Index Scan no HNSW, uma vez por pergunta.
+SET enable_seqscan = off;
+SET
+EXPLAIN (COSTS OFF)
+SELECT p.id, v.artigo FROM perguntas p
+CROSS JOIN LATERAL (SELECT t.artigo FROM trechos t ORDER BY t.embedding <=> p.embedding LIMIT 2) v;
+                           QUERY PLAN                            
+-----------------------------------------------------------------
+ Nested Loop
+   ->  Seq Scan on perguntas p
+         Disabled: true
+   ->  Limit
+         ->  Index Scan using trechos_embedding_idx on trechos t
+               Order By: (embedding <=> p.embedding)
+(6 rows)
+
+RESET enable_seqscan;
+RESET
+-- ---------- 3. Junção por similaridade (theta-join com distância) ----------
+-- Pares de artigos quase iguais: a condição de junção é "distância < limiar", não igualdade.
+SELECT a.artigo AS artigo_a, b.artigo AS artigo_b, round((a.embedding <=> b.embedding)::numeric, 3) AS distancia,
+       left(a.texto, 50) AS texto_a, left(b.texto, 50) AS texto_b
+FROM trechos a
+JOIN trechos b ON a.id < b.id AND a.embedding <=> b.embedding < 0.06
+ORDER BY distancia
+LIMIT 6;
+ artigo_a | artigo_b | distancia |                      texto_a                       |                      texto_b                       
+----------+----------+-----------+----------------------------------------------------+----------------------------------------------------
+       70 |       71 |     0.014 | Art. 70. O estudante regularmente matriculado em c | Art. 71. O estudante regularmente matriculado em c
+       75 |       76 |     0.024 | Art. 75. Fica vedado ao estudante regularmente mat | Art. 76. Fica vedado ao estudante regularmente mat
+       89 |       90 |     0.034 | Art. 89. O estudante poderá solicitar revisão de f | Art. 90. O estudante poderá solicitar em até 5 (ci
+       67 |       69 |     0.040 | Art. 67. O estudante poderá, em data prevista no c | Art. 69. Os pedidos de acréscimo de componentes cu
+       43 |       43 |     0.042 | Art. 43. A unidade acadêmica ou unidade acadêmica  | § 4º Quando o componente curricular for de respons
+      120 |      121 |     0.047 | Art. 120. O histórico acadêmico é o documento ofic | Art. 121. O extrato acadêmico é o documento oficia
+(6 rows)
+
+-- Plano: nenhum índice acelera a condição de distância. Hash join e merge join precisam de igualdade; a B-tree,
+-- de ordem total (aqui ela só enumera b.id > a.id); o HNSW só responde "ORDER BY distância LIMIT k".
+-- Resultado: laço aninhado que calcula a distância para todos os pares (~n²/2 = 10 mil para 142 linhas).
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+SELECT a.id, b.id FROM trechos a JOIN trechos b ON a.id < b.id AND a.embedding <=> b.embedding < 0.06;
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
+ Nested Loop (actual rows=22.00 loops=1)
+   Buffers: shared hit=39952
+   ->  Seq Scan on trechos a (actual rows=142.00 loops=1)
+         Buffers: shared hit=23
+   ->  Index Scan using trechos_pkey on trechos b (actual rows=0.15 loops=142)
+         Index Cond: (id > a.id)
+         Filter: ((a.embedding <=> embedding) < '0.06'::double precision)
+         Rows Removed by Filter: 70
+         Index Searches: 142
+         Buffers: shared hit=39929
+(10 rows)
+
+-- Reescrita que usa o índice: para cada artigo, os k vizinhos (LATERAL), e só então o limiar.
+SET enable_seqscan = off;
+SET
+EXPLAIN (COSTS OFF)
+SELECT a.id, v.id FROM trechos a
+CROSS JOIN LATERAL (SELECT b.id, b.embedding FROM trechos b WHERE b.id <> a.id
+                    ORDER BY b.embedding <=> a.embedding LIMIT 3) v
+WHERE a.embedding <=> v.embedding < 0.06;
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Nested Loop
+   ->  Seq Scan on trechos a
+         Disabled: true
+   ->  Subquery Scan on v
+         Filter: ((a.embedding <=> v.embedding) < '0.06'::double precision)
+         ->  Limit
+               ->  Index Scan using trechos_embedding_idx on trechos b
+                     Order By: (embedding <=> a.embedding)
+                     Filter: (id <> a.id)
+(9 rows)
+
+-- Mas o índice é aproximado e o k limita os pares por artigo: compare quantos pares cada forma acha.
+SELECT 'força bruta (exata)' AS forma, count(*) AS pares
+FROM trechos a JOIN trechos b ON a.id < b.id AND a.embedding <=> b.embedding < 0.06
+UNION ALL
+SELECT 'LATERAL k=3 com HNSW', count(DISTINCT least(a.id, v.id) || '|' || greatest(a.id, v.id))
+FROM trechos a
+CROSS JOIN LATERAL (SELECT b.id, b.embedding FROM trechos b WHERE b.id <> a.id
+                    ORDER BY b.embedding <=> a.embedding LIMIT 3) v
+WHERE a.embedding <=> v.embedding < 0.06;
+        forma         | pares 
+----------------------+-------
+ força bruta (exata)  |    22
+ LATERAL k=3 com HNSW |    22
+(2 rows)
+
+RESET enable_seqscan;
+RESET
+-- ---------- 4. Junção + agregação: centróide de cada capítulo ----------
+-- avg() de vetores dá o "centro" do capítulo; comparar a pergunta com os centros sugere em que capítulo procurar
+-- (é a mesma ideia do IVFFlat: comparar com centróides e só depois com os vetores). É um palpite grosseiro:
+-- a resposta sobre nota mínima está no Capítulo IV, mas o centro mais próximo é o do Capítulo III.
+WITH centros AS (
+    SELECT capitulo, avg(embedding) AS centro, count(*) AS artigos
+    FROM trechos GROUP BY capitulo
+)
+SELECT p.id AS pergunta, c.capitulo, left(c.titulo, 45) AS capitulo_mais_proximo,
+       round((ce.centro <=> p.embedding)::numeric, 3) AS distancia
+FROM perguntas p
+CROSS JOIN LATERAL (SELECT * FROM centros ORDER BY centro <=> p.embedding LIMIT 1) ce
+JOIN capitulos c ON c.capitulo = ce.capitulo
+ORDER BY p.id;
+    pergunta     |   capitulo   |             capitulo_mais_proximo             | distancia 
+-----------------+--------------+-----------------------------------------------+-----------
+ colacao         | Capítulo IX  | Da Integralização Curricular e do Prazo de In |     0.125
+ estagio         | Capítulo I   | Da Organização dos Cursos de Graduação        |     0.118
+ exclusao        | Capítulo II  | Do Ingresso e do Vínculo do Estudante Regular |     0.107
+ frequencia      | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.129
+ gestante        | Capítulo VII | Do Tratamento Excepcional e Do Tratamento Exc |     0.102
+ nota            | Capítulo III | Da Oferta de Turma, Da Matrícula, Do Cancelam |     0.121
+ reprovacao      | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.121
+ segunda_chamada | Capítulo III | Da Oferta de Turma, Da Matrícula, Do Cancelam |     0.134
+ trancamento     | Capítulo III | Da Oferta de Turma, Da Matrícula, Do Cancelam |     0.099
+(9 rows)
+
+-- ---------- 5. Integridade referencial vale para a tabela com vetores ----------
+-- trechos.capitulo é chave estrangeira para capitulos: o SGBD recusa um artigo de um capítulo inexistente.
+INSERT INTO trechos (id, capitulo, titulo_capitulo, artigo, pagina, texto, embedding)
+SELECT 'teste', 'Capítulo XCIX', '?', 999, 1, 'artigo órfão', embedding FROM trechos LIMIT 1;  -- ERRO esperado
+ERROR:  insert or update on table "trechos" violates foreign key constraint "trechos_capitulo_fkey"
+DETAIL:  Key (capitulo)=(Capítulo XCIX) is not present in table "capitulos".
