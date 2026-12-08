@@ -1,0 +1,43 @@
+== 1. Emenda (fictícia) do Art. 73: texto, vetor e parágrafos mudam numa transação só
+   antes (sessão B):
+     Art. 72  distância 0.126  Art. 72. Será permitido o trancamento de matrícula, em período definido no ...
+     Art. 73  distância 0.128  Art. 73. O trancamento de matrícula não poderá ocorrer por mais de 4 (quatr...
+     Art. 74  distância 0.130  Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente mat...
+   sessão A: UPDATE trechos + DELETE/INSERT paragrafos feitos, SEM COMMIT (24 ms, inclui o modelo)
+   sessão B durante a transação (MVCC): "Art. 73. O trancamento de matrícula não poderá ocorrer por mais de 4 (quatr..." (3 parágrafos, os antigos)
+   sessão B logo depois do COMMIT (sem esperar reconstrução nem refresh do índice):
+     Art. 72  distância 0.126  Art. 72. Será permitido o trancamento de matrícula, em período definido no ...
+     Art. 74  distância 0.130  Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente mat...
+     Art. 73  distância 0.137  Art. 73. O trancamento de matrícula não poderá ocorrer por mais de 2 (dois)...
+   sessão B lê agora: "Art. 73. O trancamento de matrícula não poderá ocorrer por mais de 2 (dois)..." (1 parágrafo(s), os novos)
+
+== 2. Inserir e apagar um documento (Art. 133 fictício)
+   pergunta do atleta, antes:
+     Art. 74  distância 0.126  Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente mat...
+     Art. 75  distância 0.132  Art. 75. Fica vedado ao estudante regularmente matriculado na UFG o trancam...
+   depois do INSERT + COMMIT:
+     Art. 133  distância 0.093  Art. 133. Ao estudante atleta que representar a UFG em competições oficiais...
+     Art. 74  distância 0.126  Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente mat...
+   depois do DELETE + COMMIT:
+     Art. 74  distância 0.126  Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente mat...
+     Art. 75  distância 0.132  Art. 75. Fica vedado ao estudante regularmente matriculado na UFG o trancam...
+   parágrafos do artigo apagado que sobraram: 0 (ON DELETE CASCADE)
+
+== 3. Atomicidade: erro no meio da transação desfaz a troca do vetor
+   sessão A: UPDATE do vetor do Art. 73 feito; agora um INSERT que viola a chave estrangeira...
+   ERRO: insert or update on table "trechos" violates foreign key constraint "trechos_capitulo_fkey"  -> ROLLBACK
+   o vetor do Art. 73 continua o de antes: sim
+
+== 4. Custo físico de atualizar vetores (cópia da tabela paragrafos, 582 linhas, índice HNSW)
+   índice HNSW recém-criado: 1176 kB
+   | UPDATE de todas as 582 linhas | tempo | WAL | HOT | índice HNSW depois |
+   |---|---|---|---|---|
+   | só a coluna ordem (sem índice) | 4 ms | 44 kB | 582 de 582 | 1176 kB |
+   | vetor com o mesmo valor | 6 ms | 44 kB | 582 de 582 | 1176 kB |
+   | vetor alterado (1ª vez) | 564 ms | 2763 kB | 0 de 582 | 2336 kB |
+   | vetor alterado (2ª vez) | 581 ms | 2759 kB | 0 de 582 | 3496 kB |
+   | vetor alterado (3ª vez) | 561 ms | 2746 kB | 0 de 582 | 4656 kB |
+   tuplas mortas antes do VACUUM: 1746; VACUUM: 1057 ms; índice depois do VACUUM: 4656 kB (o espaço é reaproveitado, não devolvido)
+   depois do REINDEX: 1176 kB
+
+(Art. 73 devolvido ao texto original.)

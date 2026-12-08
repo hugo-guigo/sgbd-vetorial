@@ -1,0 +1,221 @@
+-- =====================================================================================
+-- 04. Consultas híbridas: similaridade + filtros em atributos não vetoriais
+-- No pgvector o filtro é um WHERE comum, com todo o SQL disponível (=, BETWEEN, IN, JOIN, subconsulta, texto).
+-- Bancos especializados oferecem um "filtro de metadados" com linguagem própria e mais restrita.
+-- A parte A (docs/arquitetura.md) mede o problema do filtro depois do índice em 50 mil vetores; aqui ele
+-- aparece em pequena escala, junto das saídas.
+-- =====================================================================================
+\pset null '(nulo)'
+Null display is "(nulo)".
+-- ---------- 1. Filtro de igualdade, intervalo e junção ----------
+-- "nota mínima", só no Capítulo IV
+SELECT t.artigo, round((t.embedding <=> p.embedding)::numeric, 3) AS distancia, left(t.texto, 70) AS inicio
+FROM trechos t, perguntas p
+WHERE p.id = 'nota' AND t.capitulo = 'Capítulo IV'
+ORDER BY t.embedding <=> p.embedding LIMIT 3;
+ artigo | distancia |                                 inicio                                 
+--------+-----------+------------------------------------------------------------------------
+     82 |     0.133 | Art. 82. A nota final do estudante no componente curricular variará de
+    104 |     0.140 | Art. 104. A banca examinadora deverá definir e divulgar os critérios e
+    106 |     0.141 | Art. 106. Se aprovado na avaliação, o estudante obterá dispensa de cur
+(3 rows)
+
+-- intervalo num atributo comum + filtro numa tabela relacionada (só capítulos do meio do regulamento)
+SELECT t.artigo, c.capitulo, round((t.embedding <=> p.embedding)::numeric, 3) AS distancia
+FROM trechos t JOIN capitulos c USING (capitulo), perguntas p
+WHERE p.id = 'frequencia' AND c.ordem BETWEEN 2 AND 4 AND t.artigo NOT BETWEEN 50 AND 60
+ORDER BY t.embedding <=> p.embedding LIMIT 3;
+ artigo |   capitulo   | distancia 
+--------+--------------+-----------
+     77 | Capítulo III |     0.158
+     63 | Capítulo III |     0.161
+     79 | Capítulo III |     0.165
+(3 rows)
+
+-- Quem decide o caminho é o otimizador por custo: com o filtro seletivo (27 de 142 linhas) ele usa a B-tree
+-- do capítulo e ordena só essas linhas pela distância (resultado exato), em vez do HNSW.
+EXPLAIN (COSTS OFF)
+SELECT t.artigo FROM trechos t, perguntas p
+WHERE p.id = 'nota' AND t.capitulo = 'Capítulo IV'
+ORDER BY t.embedding <=> p.embedding LIMIT 3;
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Limit
+   ->  Sort
+         Sort Key: ((t.embedding <=> p.embedding))
+         ->  Nested Loop
+               ->  Seq Scan on perguntas p
+                     Filter: (id = 'nota'::text)
+               ->  Index Scan using trechos_capitulo_idx on trechos t
+                     Index Cond: (capitulo = 'Capítulo IV'::text)
+(8 rows)
+
+-- ---------- 2. Texto + vetor: busca textual do PostgreSQL (tsvector, índice GIN) junto com a semântica ----------
+-- (a) só palavras-chave: quem tem "segunda" E "chamada" (com radicais em português), ordenado por ts_rank
+SELECT t.artigo, round(ts_rank(t.busca, q)::numeric, 3) AS rank_texto, left(t.texto, 60) AS inicio
+FROM trechos t, plainto_tsquery('portuguese', 'segunda chamada') q
+WHERE t.busca @@ q
+ORDER BY ts_rank(t.busca, q) DESC LIMIT 5;
+ artigo | rank_texto |                            inicio                            
+--------+------------+--------------------------------------------------------------
+     84 |      0.188 | Art. 84. O estudante poderá solicitar segunda chamada de ava
+     83 |      0.099 | Art. 83. O estudante que deixar de realizar avaliações do co
+(2 rows)
+
+-- Acrescentando "doença", nenhum artigo tem as três palavras: a busca textual é booleana e não entende sinônimos.
+SELECT count(*) AS artigos FROM trechos WHERE busca @@ plainto_tsquery('portuguese', 'segunda chamada doença');
+ artigos 
+---------
+       0
+(1 row)
+
+-- (b) filtro textual + ordenação semântica: precisa conter "chamada"; a ordem vem do vetor
+SELECT t.artigo, round((t.embedding <=> p.embedding)::numeric, 3) AS distancia, left(t.texto, 60) AS inicio
+FROM trechos t, perguntas p
+WHERE p.id = 'segunda_chamada' AND t.busca @@ to_tsquery('portuguese', 'chamada')
+ORDER BY t.embedding <=> p.embedding LIMIT 5;
+ artigo | distancia |                            inicio                            
+--------+-----------+--------------------------------------------------------------
+     84 |     0.134 | Art. 84. O estudante poderá solicitar segunda chamada de ava
+     83 |     0.142 | Art. 83. O estudante que deixar de realizar avaliações do co
+    116 |     0.175 | Art. 116. Vagas Remanescentes são as não preenchidas após a 
+(3 rows)
+
+-- (c) fusão RRF (busca híbrida "de verdade"): um ranking textual (com OR entre as palavras) e um vetorial,
+--     somados por 1/(60 + posição). Quem aparece bem nos dois sobe.
+WITH p AS (SELECT embedding FROM perguntas WHERE id = 'segunda_chamada'),
+q AS (SELECT to_tsquery('portuguese', 'segunda | chamada | doença | prova') AS q),
+texto AS (
+    SELECT t.id, row_number() OVER (ORDER BY ts_rank(t.busca, q.q) DESC) AS pos
+    FROM trechos t, q WHERE t.busca @@ q.q
+    ORDER BY ts_rank(t.busca, q.q) DESC LIMIT 20
+),
+vetor AS (
+    SELECT t.id, row_number() OVER (ORDER BY t.embedding <=> p.embedding) AS pos
+    FROM trechos t, p ORDER BY t.embedding <=> p.embedding LIMIT 20
+)
+SELECT t.artigo, round(coalesce(1.0 / (60 + tx.pos), 0) + coalesce(1.0 / (60 + v.pos), 0), 4) AS rrf,
+       tx.pos AS pos_texto, v.pos AS pos_vetor, left(t.texto, 50) AS inicio
+FROM texto tx FULL JOIN vetor v USING (id) JOIN trechos t USING (id)
+ORDER BY rrf DESC LIMIT 6;
+ artigo |  rrf   | pos_texto | pos_vetor |                       inicio                       
+--------+--------+-----------+-----------+----------------------------------------------------
+     84 | 0.0328 |         1 |         1 | Art. 84. O estudante poderá solicitar segunda cham
+     83 | 0.0323 |         2 |         2 | Art. 83. O estudante que deixar de realizar avalia
+     35 | 0.0315 |         4 |         3 | Art. 35. Será permitido ao estudante frequentar as
+     76 | 0.0303 |         7 |         5 | Art. 76. Fica vedado ao estudante regularmente mat
+     82 | 0.0294 |         9 |         7 | § 7º Em casos de turmas com avaliações de periodic
+     36 | 0.0291 |         5 |        13 | Art. 36. Ao estudante em situação de exclusão que 
+(6 rows)
+
+-- ---------- 3. O filtro depois do índice (índice aproximado) ----------
+-- Tabela paragrafos (584). Filtro: só os "Parágrafo único" (texto LIKE ...), sem índice.
+-- O vetor da consulta vem de uma subconsulta escalar: o executor a calcula uma vez e o HNSW a usa como constante.
+SELECT count(*) AS paragrafos_unicos, round(100.0 * count(*) / (SELECT count(*) FROM paragrafos), 1) AS pct
+FROM paragrafos WHERE texto LIKE 'Parágrafo único%';
+ paragrafos_unicos | pct 
+-------------------+-----
+                29 | 5.0
+(1 row)
+
+-- Exato (sem índice vetorial): pediu 5, recebe 5.
+SELECT count(*) AS exata FROM (
+    SELECT 1 FROM paragrafos pa
+    WHERE pa.texto LIKE 'Parágrafo único%'
+    ORDER BY pa.embedding <=> (SELECT embedding FROM perguntas WHERE id = 'trancamento') LIMIT 5) s;
+ exata 
+-------
+     5
+(1 row)
+
+-- Forçando o HNSW com ef_search = 10: o índice entrega ~10 candidatos, o WHERE descarta quase todos.
+BEGIN;
+BEGIN
+SET LOCAL enable_seqscan = off;
+SET
+SET LOCAL hnsw.ef_search = 10;
+SET
+SELECT count(*) AS com_hnsw FROM (
+    SELECT 1 FROM paragrafos pa
+    WHERE pa.texto LIKE 'Parágrafo único%'
+    ORDER BY pa.embedding <=> (SELECT embedding FROM perguntas WHERE id = 'trancamento') LIMIT 5) s;
+ com_hnsw 
+----------
+        2
+(1 row)
+
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
+SELECT pa.id FROM paragrafos pa
+WHERE pa.texto LIKE 'Parágrafo único%'
+ORDER BY pa.embedding <=> (SELECT embedding FROM perguntas WHERE id = 'trancamento') LIMIT 5;
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Limit (actual rows=2.00 loops=1)
+   InitPlan 1
+     ->  Index Scan using perguntas_pkey on perguntas (actual rows=1.00 loops=1)
+           Index Cond: (id = 'trancamento'::text)
+           Index Searches: 1
+   ->  Index Scan using paragrafos_embedding_idx on paragrafos pa (actual rows=2.00 loops=1)
+         Order By: (embedding <=> (InitPlan 1).col1)
+         Filter: (texto ~~ 'Parágrafo único%'::text)
+         Rows Removed by Filter: 8
+         Index Searches: 1
+(10 rows)
+
+-- Busca iterativa (0.8.0+): o índice continua a varredura até completar o LIMIT.
+SET LOCAL hnsw.iterative_scan = relaxed_order;   -- strict_order garante a ordem exata das distâncias
+SET
+SELECT count(*) AS com_busca_iterativa FROM (
+    SELECT 1 FROM paragrafos pa
+    WHERE pa.texto LIKE 'Parágrafo único%'
+    ORDER BY pa.embedding <=> (SELECT embedding FROM perguntas WHERE id = 'trancamento') LIMIT 5) s;
+ com_busca_iterativa 
+---------------------
+                   5
+(1 row)
+
+COMMIT;
+COMMIT
+-- ---------- 4. Índice parcial: um HNSW só para as linhas de um filtro frequente ----------
+-- Recurso do PostgreSQL (CREATE INDEX ... WHERE) que funciona também para índices vetoriais.
+CREATE INDEX trechos_hnsw_cap4 ON trechos USING hnsw (embedding vector_cosine_ops) WHERE capitulo = 'Capítulo IV';
+CREATE INDEX
+-- Com 142 linhas o otimizador prefere a B-tree do capítulo. Para ver o índice parcial em uso, apagamos a B-tree
+-- DENTRO de uma transação: no PostgreSQL até o DDL é transacional, e o ROLLBACK traz o índice de volta.
+BEGIN;
+BEGIN
+DROP INDEX trechos_capitulo_idx;
+DROP INDEX
+SET LOCAL enable_seqscan = off;
+SET
+EXPLAIN (COSTS OFF)
+SELECT t.artigo FROM trechos t
+WHERE t.capitulo = 'Capítulo IV'
+ORDER BY t.embedding <=> (SELECT embedding FROM perguntas WHERE id = 'nota') LIMIT 3;
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Limit
+   InitPlan 1
+     ->  Index Scan using perguntas_pkey on perguntas
+           Index Cond: (id = 'nota'::text)
+   ->  Index Scan using trechos_hnsw_cap4 on trechos t
+         Order By: (embedding <=> (InitPlan 1).col1)
+(6 rows)
+
+-- Repare: não há "Filter" no plano. O índice só contém linhas do Capítulo IV, então tudo o que ele entrega já
+-- satisfaz o WHERE: sem o problema do filtro depois do índice (seção 3).
+ROLLBACK;
+ROLLBACK
+SELECT indexrelid::regclass AS indice, pg_size_pretty(pg_relation_size(indexrelid)) AS tamanho
+FROM pg_index WHERE indrelid = 'trechos'::regclass ORDER BY 1;
+        indice         | tamanho 
+-----------------------+---------
+ trechos_pkey          | 16 kB
+ trechos_embedding_idx | 296 kB
+ trechos_capitulo_idx  | 16 kB
+ trechos_busca_idx     | 112 kB
+ trechos_hnsw_cap4     | 64 kB
+(5 rows)
+
+DROP INDEX trechos_hnsw_cap4;
+DROP INDEX
