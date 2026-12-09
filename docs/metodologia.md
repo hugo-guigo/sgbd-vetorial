@@ -9,7 +9,7 @@
 
 | Integrante | Responsabilidade | Entregas no repositório |
 |---|---|---|
-| Hugo Guilherme | Parte A: histórico, aspectos arquiteturais e atividade extra (integração com LLM) | `docs/historico.md`, `docs/arquitetura.md`, `docs/atividade-extra-llm.md`, `demo/parte-a/`, `slides/parte-a.*` |
+| Hugo Guilherme | Parte A: histórico, aspectos arquiteturais e atividade extra (integração com LLM) | `docs/historico.md`, `docs/arquitetura.md`, `docs/atividade-extra-llm.md`, `demo/parte-a/` |
 | Nicole | Parte B: API, funcionalidades, metodologia e roteiro da demonstração | `docs/api.md`, `docs/funcionalidades.md`, `docs/metodologia.md`, `docs/demonstracao.md`, `demo/parte-b/` |
 | [A PREENCHER] | [A PREENCHER] | |
 | [A PREENCHER] | [A PREENCHER] | |
