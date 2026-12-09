@@ -115,7 +115,7 @@ Na demo real, o vetor da pergunta vem de outra tabela, por subconsulta, sem sair
 SELECT t.artigo, t.embedding <=> p.embedding AS distancia
 FROM trechos t, perguntas p WHERE p.id = 'trancamento'
 ORDER BY t.embedding <=> p.embedding LIMIT 3;
--- Art. 72 (0.126), Art. 73 (0.128), Art. 74 (0.130)
+-- Art. 72 (0.128), Art. 73 (0.129), Art. 74 (0.129)
 ```
 
 **Funções e agregados.** `vector_dims`, `vector_norm`, `l2_normalize`, `subvector`, `binary_quantize`,

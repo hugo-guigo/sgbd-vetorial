@@ -42,7 +42,7 @@ FROM trechos t
 JOIN capitulos c ON c.capitulo = t.capitulo
 JOIN perguntas p ON p.id = 'frequencia'
 ORDER BY t.embedding <=> p.embedding LIMIT 5;
--- Arts. 89, 88, 87 (Capítulo IV, "Da Avaliação..."), 54, 90
+-- Arts. 87, 89, 88 (Capítulo IV, "Da Avaliação..."), 54, 115
 ```
 
 **Junção de vizinhos mais próximos (kNN join) com `LATERAL`.** Para cada pergunta, os 2 artigos mais próximos.
@@ -55,13 +55,13 @@ Order By: (embedding <=> p.embedding)`. Com 142 linhas o otimizador prefere `Seq
 ```sql
 SELECT a.artigo, b.artigo, a.embedding <=> b.embedding AS d
 FROM trechos a JOIN trechos b ON a.id < b.id AND a.embedding <=> b.embedding < 0.06;
--- 22 pares; o mais próximo: Arts. 70 e 71 (0.014), redações quase idênticas
+-- 19 pares; o mais próximo: Arts. 70 e 71 (0.013), redações quase idênticas
 ```
 
 Aqui aparece o contraste com o relacional: **nenhum algoritmo de junção visto em sala ajuda**. O *hash join* e
 o *merge join* precisam de igualdade; a B-tree, de ordem total; o HNSW só responde "os k mais próximos". O
 plano é um laço aninhado que calcula a distância para ~n²/2 pares (`Rows Removed by Filter: 70` por linha
-externa, 142 laços). A reescrita com `LATERAL ... ORDER BY distância LIMIT 3` usa o HNSW e achou os mesmos 22
+externa, 142 laços). A reescrita com `LATERAL ... ORDER BY distância LIMIT 3` usa o HNSW e achou os mesmos 19
 pares, mas em geral é aproximada: o índice pode perder vizinhos, e o `k` limita quantos pares cada artigo
 forma.
 
@@ -87,7 +87,7 @@ padrão é **gerar candidatos pelo índice e reordenar** numa CTE, o que é apro
 |---|---|---|---|
 | média dos vetores | `ORDER BY embedding <=> (SELECT avg(embedding) FROM perguntas WHERE ...)` | sim | 82, 107, 54 |
 | soma das distâncias ("E") | `ORDER BY (e <=> n) + (e <=> f)` | não (Seq Scan + Sort) | 82, 107, 54 |
-| RRF dos dois rankings ("OU") | um kNN por pergunta (`LATERAL`) + `UNION`/`GROUP BY` + `sum(1/(60+pos))` | sim, um por pergunta | 82, 107, 89 |
+| RRF dos dois rankings ("OU") | um kNN por pergunta (`LATERAL`) + `UNION`/`GROUP BY` + `sum(1/(60+pos))` | sim, um por pergunta | 107, 87, 82 |
 
 **(B) Vários vetores por linha.** Cada artigo tem o próprio vetor e herda o vetor do título do capítulo
 (`capitulos.embedding_titulo`). Score = 0,5 x d(artigo) + 0,5 x d(título). Para "Posso cancelar uma disciplina
@@ -116,7 +116,7 @@ quebra, o parágrafo exato (§ 5º, sobre gestante), um contexto menor e mais pr
 
 **Interação tardia (estilo ColBERT).** Várias perguntas contra vários parágrafos:
 score = soma, para cada pergunta, da menor distância a um parágrafo do artigo. É um `GROUP BY trecho, pergunta`
-seguido de outro `GROUP BY trecho`. Melhores: Art. 107 (0,277) e Art. 64 (0,292).
+seguido de outro `GROUP BY trecho`. Melhores: Art. 107 (0,277) e Art. 64 (0,290).
 
 ## 3. Consultas híbridas (`sql/04_hibrida.sql`)
 
@@ -133,7 +133,7 @@ ignorando o HNSW.
 | só texto: `plainto_tsquery('segunda chamada')` | Arts. 84 e 83 |
 | só texto, com "doença" | 0 artigos: a busca textual é booleana e não entende sinônimos |
 | texto filtra (`@@ 'chamada'`), vetor ordena | 84, 83, 116 |
-| fusão RRF (top 20 do texto com OU + top 20 do vetor) | 84 e 83 em 1º e 2º nos dois rankings; depois 35, 76, 82 |
+| fusão RRF (top 20 do texto com OU + top 20 do vetor) | 84 e 83 em 1º e 2º nos dois rankings; depois 35, 76, 36 |
 
 **O filtro depois do índice**, em pequena escala (a parte A mede em 50 mil vetores). Filtro em `paragrafos`:
 só os "Parágrafo único" (29 de 584, 5%), sem índice. O vetor da consulta vem de uma subconsulta escalar
@@ -161,7 +161,7 @@ O SGBD garante que texto, vetor e parágrafos mudem juntos.
 1. **Emenda (fictícia) do Art. 73** ("4 semestres" passa a "2"): `UPDATE` do texto e do vetor em `trechos`,
    `DELETE`/`INSERT` dos vetores em `paragrafos`, numa transação só. Outra sessão, durante a transação, ainda
    lê o texto antigo e os 3 parágrafos antigos (**MVCC**). Logo depois do `COMMIT`, a busca já reflete o vetor
-   novo (o Art. 73 passou de 2º, com 0,128, para 3º, com 0,137), **sem reconstruir o índice nem esperar
+   novo (o Art. 73, que estava em 2º com 0,129, sai do top 3 e o Art. 60 entra em 3º com 0,136), **sem reconstruir o índice nem esperar
    *refresh***. Em alguns bancos de busca o dado novo só fica visível após um intervalo de atualização.
 2. **Inserir e apagar.** Um Art. 133 fictício (trancamento para atletas) aparece em 1º (0,093) para a pergunta
    do atleta no instante do `COMMIT`; com o `DELETE` some da busca, e seus parágrafos somem por
@@ -172,22 +172,22 @@ O SGBD garante que texto, vetor e parágrafos mudem juntos.
 
 | UPDATE de todas as linhas | Tempo | WAL | HOT | Índice HNSW depois |
 |---|---|---|---|---|
-| só a coluna `ordem` (sem índice) | 4 ms | 44 kB | 582 de 582 | 1.176 kB |
-| vetor com o mesmo valor | 6 ms | 44 kB | 582 de 582 | 1.176 kB |
-| vetor alterado (1ª vez) | 564 ms | 2.763 kB | 0 de 582 | 2.336 kB |
-| vetor alterado (2ª vez) | 581 ms | 2.759 kB | 0 de 582 | 3.496 kB |
-| vetor alterado (3ª vez) | 561 ms | 2.746 kB | 0 de 582 | 4.656 kB |
+| só a coluna `ordem` (sem índice) | 3 ms | 44 kB | 582 de 582 | 1.176 kB |
+| vetor com o mesmo valor | 15 ms | 44 kB | 582 de 582 | 1.176 kB |
+| vetor alterado (1ª vez) | 525 ms | 2.764 kB | 0 de 582 | 2.336 kB |
+| vetor alterado (2ª vez) | 539 ms | 2.754 kB | 0 de 582 | 3.496 kB |
+| vetor alterado (3ª vez) | 543 ms | 2.743 kB | 0 de 582 | 4.656 kB |
 
-Depois: `VACUUM` (1,1 s, 1.746 tuplas mortas) não diminui o índice (4.656 kB; o espaço é reaproveitado, não
+Depois: `VACUUM` (0,8 s, 1.746 tuplas mortas) não diminui o índice (4.656 kB; o espaço é reaproveitado, não
 devolvido); `REINDEX` volta a 1.176 kB.
 
 Como ler, com o que se viu em sala:
 
 - **MVCC:** o `UPDATE` cria uma nova versão da linha. Se nenhuma coluna indexada muda e há espaço na página, é
-  um **HOT update**: nenhum índice é tocado (4 ms, 44 kB de WAL). O PostgreSQL compara o valor binário, então
+  um **HOT update**: nenhum índice é tocado (3 ms, 44 kB de WAL). O PostgreSQL compara o valor binário, então
   até `SET embedding = embedding` é HOT.
 - **Vetor alterado = nova entrada no HNSW**, que é **inserida no grafo**: busca os vizinhos, liga a nova entrada
-  e altera as páginas deles (cerca de 140 vezes mais lento e 60 vezes mais WAL do que o HOT; os tempos variam um pouco a cada rodada). A entrada antiga
+  e altera as páginas deles (mais de 100 vezes mais lento e 60 vezes mais WAL do que o HOT; os tempos variam um pouco a cada rodada). A entrada antiga
   continua no índice até o `VACUUM`, então o índice cresce 1.160 kB a cada rodada: atualizar um vetor custa
   como um `DELETE` + `INSERT` no índice.
 - Por isso, em cargas com muitas atualizações de vetor, a documentação recomenda `REINDEX INDEX CONCURRENTLY`
