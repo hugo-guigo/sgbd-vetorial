@@ -15,9 +15,9 @@ WHERE p.id = 'nota' AND t.capitulo = 'Capítulo IV'
 ORDER BY t.embedding <=> p.embedding LIMIT 3;
  artigo | distancia |                                 inicio                                 
 --------+-----------+------------------------------------------------------------------------
-     82 |     0.133 | Art. 82. A nota final do estudante no componente curricular variará de
-    104 |     0.140 | Art. 104. A banca examinadora deverá definir e divulgar os critérios e
-    106 |     0.141 | Art. 106. Se aprovado na avaliação, o estudante obterá dispensa de cur
+     82 |     0.132 | Art. 82. A nota final do estudante no componente curricular variará de
+    104 |     0.138 | Art. 104. A banca examinadora deverá definir e divulgar os critérios e
+    106 |     0.139 | Art. 106. Se aprovado na avaliação, o estudante obterá dispensa de cur
 (3 rows)
 
 -- intervalo num atributo comum + filtro numa tabela relacionada (só capítulos do meio do regulamento)
@@ -27,9 +27,9 @@ WHERE p.id = 'frequencia' AND c.ordem BETWEEN 2 AND 4 AND t.artigo NOT BETWEEN 5
 ORDER BY t.embedding <=> p.embedding LIMIT 3;
  artigo |   capitulo   | distancia 
 --------+--------------+-----------
-     77 | Capítulo III |     0.158
-     63 | Capítulo III |     0.161
-     79 | Capítulo III |     0.165
+     77 | Capítulo III |     0.159
+     63 | Capítulo III |     0.163
+     79 | Capítulo III |     0.164
 (3 rows)
 
 -- Quem decide o caminho é o otimizador por custo: com o filtro seletivo (27 de 142 linhas) ele usa a B-tree
@@ -77,8 +77,8 @@ ORDER BY t.embedding <=> p.embedding LIMIT 5;
  artigo | distancia |                            inicio                            
 --------+-----------+--------------------------------------------------------------
      84 |     0.134 | Art. 84. O estudante poderá solicitar segunda chamada de ava
-     83 |     0.142 | Art. 83. O estudante que deixar de realizar avaliações do co
-    116 |     0.175 | Art. 116. Vagas Remanescentes são as não preenchidas após a 
+     83 |     0.145 | Art. 83. O estudante que deixar de realizar avaliações do co
+    116 |     0.176 | Art. 116. Vagas Remanescentes são as não preenchidas após a 
 (3 rows)
 
 -- (c) fusão RRF (busca híbrida "de verdade"): um ranking textual (com OR entre as palavras) e um vetorial,
@@ -103,9 +103,9 @@ ORDER BY rrf DESC LIMIT 6;
      84 | 0.0328 |         1 |         1 | Art. 84. O estudante poderá solicitar segunda cham
      83 | 0.0323 |         2 |         2 | Art. 83. O estudante que deixar de realizar avalia
      35 | 0.0315 |         4 |         3 | Art. 35. Será permitido ao estudante frequentar as
-     76 | 0.0303 |         7 |         5 | Art. 76. Fica vedado ao estudante regularmente mat
-     82 | 0.0294 |         9 |         7 | § 7º Em casos de turmas com avaliações de periodic
-     36 | 0.0291 |         5 |        13 | Art. 36. Ao estudante em situação de exclusão que 
+     76 | 0.0299 |         7 |         7 | Art. 76. Fica vedado ao estudante regularmente mat
+     36 | 0.0289 |         5 |        14 | Art. 36. Ao estudante em situação de exclusão que 
+     66 | 0.0280 |        10 |        13 | I- doença do estudante ou de pessoa de seu núcleo 
 (6 rows)
 
 -- ---------- 3. O filtro depois do índice (índice aproximado) ----------

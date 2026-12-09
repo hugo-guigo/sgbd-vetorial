@@ -53,13 +53,13 @@ LINE 1: SELECT '[1, NaN, 3]'::vector;
                ^
 -- ---------- 3. Definição de dados (DDL): o vetor é uma coluna comum ----------
 DROP TABLE IF EXISTS produtos;
+NOTICE:  table "produtos" does not exist, skipping
 DROP TABLE
 CREATE TABLE produtos (
     id        bigint PRIMARY KEY,
     nome      text NOT NULL,
     categoria text NOT NULL,
     preco     numeric(8, 2) CHECK (preco > 0),      -- restrições normais convivem com o vetor
-NOTICE:  table "produtos" does not exist, skipping
     embedding vector(3) NOT NULL
 );
 CREATE TABLE
@@ -272,9 +272,9 @@ ORDER BY t.embedding <=> p.embedding
 LIMIT 3;
  artigo |   capitulo   | distancia |                                      inicio                                      
 --------+--------------+-----------+----------------------------------------------------------------------------------
-     72 | Capítulo III |     0.126 | Art. 72. Será permitido o trancamento de matrícula, em período definido no calen
-     73 | Capítulo III |     0.128 | Art. 73. O trancamento de matrícula não poderá ocorrer por mais de 4 (quatro) se
-     74 | Capítulo III |     0.130 | Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente matricul
+     72 | Capítulo III |     0.128 | Art. 72. Será permitido o trancamento de matrícula, em período definido no calen
+     73 | Capítulo III |     0.129 | Art. 73. O trancamento de matrícula não poderá ocorrer por mais de 4 (quatro) se
+     74 | Capítulo III |     0.129 | Art. 74. Fica vedado trancamento de matrícula ao estudante regularmente matricul
 (3 rows)
 
 DROP TABLE produtos;

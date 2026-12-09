@@ -18,11 +18,11 @@ ORDER BY t.embedding <=> q.v
 LIMIT 5;
  artigo | distancia |                                 inicio                                 
 --------+-----------+------------------------------------------------------------------------
-     82 |     0.121 | Art. 82. A nota final do estudante no componente curricular variará de
+     82 |     0.120 | Art. 82. A nota final do estudante no componente curricular variará de
     107 |     0.122 | Art. 107. O estudante da UFG com média global igual ou superior a 8,0 
-     54 |     0.126 | Art. 54. O Índice de Prioridade (IP) está representado pela taxa de ap
-     88 |     0.129 | Art. 88. Será obrigatória ao estudante a frequência de participação mí
-    106 |     0.131 | Art. 106. Se aprovado na avaliação, o estudante obterá dispensa de cur
+     54 |     0.125 | Art. 54. O Índice de Prioridade (IP) está representado pela taxa de ap
+     85 |     0.129 | Art. 85. O estudante poderá solicitar ao professor revisão de nota de 
+    106 |     0.129 | Art. 106. Se aprovado na avaliação, o estudante obterá dispensa de cur
 (5 rows)
 
 -- A2. Soma das distâncias (o artigo precisa estar perto das DUAS perguntas). A expressão combina duas distâncias,
@@ -37,11 +37,11 @@ ORDER BY (t.embedding <=> n.embedding) + (t.embedding <=> f.embedding)
 LIMIT 5;
  artigo | d_nota | d_freq | soma  
 --------+--------+--------+-------
-     82 |  0.133 |  0.165 | 0.298
-    107 |  0.144 |  0.156 | 0.300
-     54 |  0.161 |  0.145 | 0.307
-     88 |  0.169 |  0.143 | 0.313
-    106 |  0.141 |  0.176 | 0.317
+     82 |  0.132 |  0.164 | 0.296
+    107 |  0.142 |  0.157 | 0.300
+     54 |  0.160 |  0.145 | 0.306
+     85 |  0.147 |  0.165 | 0.312
+    106 |  0.139 |  0.173 | 0.312
 (5 rows)
 
 EXPLAIN (COSTS OFF)
@@ -78,14 +78,14 @@ FROM ranking r JOIN trechos t ON t.id = r.trecho_id
 GROUP BY t.id
 ORDER BY rrf DESC
 LIMIT 6;
-       id       |  rrf   |         de_onde         
-----------------+--------+-------------------------
- rgcg-art082-p1 | 0.0307 | frequencia #10, nota #1
+       id       |  rrf   |        de_onde         
+----------------+--------+------------------------
  rgcg-art107    | 0.0306 | frequencia #7, nota #4
- rgcg-art089    | 0.0164 | frequencia #1
- rgcg-art088    | 0.0161 | frequencia #2
+ rgcg-art087    | 0.0164 | frequencia #1
+ rgcg-art082-p1 | 0.0164 | nota #1
  rgcg-art104    | 0.0161 | nota #2
- rgcg-art087    | 0.0159 | frequencia #3
+ rgcg-art089    | 0.0161 | frequencia #2
+ rgcg-art088    | 0.0159 | frequencia #3
 (6 rows)
 
 -- =====================================================================================
@@ -105,11 +105,11 @@ ORDER BY 0.5 * (t.embedding <=> p.embedding) + 0.5 * (c.embedding_titulo <=> p.e
 LIMIT 5;
  artigo |   capitulo   | pos_so_artigo | d_artigo | d_titulo | score 
 --------+--------------+---------------+----------+----------+-------
-    115 | Capítulo VI  |             7 |    0.143 |    0.172 | 0.158
-     66 | Capítulo III |             1 |    0.133 |    0.183 | 0.158
-     65 | Capítulo III |             2 |    0.135 |    0.183 | 0.159
-     66 | Capítulo III |             6 |    0.142 |    0.183 | 0.162
-     79 | Capítulo III |             9 |    0.148 |    0.183 | 0.166
+    115 | Capítulo VI  |             4 |    0.142 |    0.172 | 0.157
+     66 | Capítulo III |             1 |    0.134 |    0.183 | 0.159
+     65 | Capítulo III |             2 |    0.134 |    0.183 | 0.159
+     66 | Capítulo III |             8 |    0.146 |    0.183 | 0.165
+     79 | Capítulo III |             9 |    0.147 |    0.183 | 0.165
 (5 rows)
 
 -- Os Arts. 28 e 29 (estágio, Capítulo I, "Da Organização dos Cursos") saem do topo e sobem os do Capítulo III,
@@ -129,11 +129,11 @@ ORDER BY score
 LIMIT 5;
  artigo |   capitulo   | score 
 --------+--------------+-------
-    115 | Capítulo VI  | 0.158
-     66 | Capítulo III | 0.158
+    115 | Capítulo VI  | 0.157
+     66 | Capítulo III | 0.159
      65 | Capítulo III | 0.159
-     66 | Capítulo III | 0.162
-     79 | Capítulo III | 0.166
+     66 | Capítulo III | 0.165
+     79 | Capítulo III | 0.165
 (5 rows)
 
 -- =====================================================================================
@@ -147,10 +147,10 @@ ORDER BY t.embedding <=> p.embedding LIMIT 4;
  artigo | distancia |                                      inicio                                      
 --------+-----------+----------------------------------------------------------------------------------
     107 |     0.142 | Art. 107. O estudante da UFG com média global igual ou superior a 8,0 (oito) que
-    115 |     0.149 | Art. 115. Será excluído do quadro discente da UFG o estudante que:              +
+    115 |     0.147 | Art. 115. Será excluído do quadro discente da UFG o estudante que:              +
         |           | I- for reprov
-     89 |     0.155 | Art. 89. O estudante poderá solicitar revisão de frequência ao professor do comp
-     85 |     0.158 | Art. 85. O estudante poderá solicitar ao professor revisão de nota de avaliação,
+     89 |     0.156 | Art. 89. O estudante poderá solicitar revisão de frequência ao professor do comp
+     85 |     0.157 | Art. 85. O estudante poderá solicitar ao professor revisão de nota de avaliação,
 (4 rows)
 
 -- C2. Vários vetores por artigo: o melhor parágrafo de cada artigo, e qual parágrafo foi.
@@ -167,9 +167,9 @@ LIMIT 4;
  artigo | melhor_paragrafo |                                    paragrafo                                     
 --------+------------------+----------------------------------------------------------------------------------
     107 |            0.141 | Art. 107. O estudante da UFG com média global igual ou superior a 8,0 (oito) que
-     64 |            0.150 | I- ter cursado e ter sido reprovado com nota final igual ou maior a 5,0 (cinco) 
+     64 |            0.149 | I- ter cursado e ter sido reprovado com nota final igual ou maior a 5,0 (cinco) 
     115 |            0.151 | IV- for reprovado por média e falta (RMF) em todas as disciplinas ou módulos, em
-     71 |            0.152 | I- ter sido reprovado no componente curricular de seu curso e este não ser mais 
+     71 |            0.153 | I- ter sido reprovado no componente curricular de seu curso e este não ser mais 
 (4 rows)
 
 -- C3. O mesmo usando o índice HNSW de paragrafos: 20 parágrafos candidatos, agrupados por artigo.
@@ -184,9 +184,9 @@ GROUP BY t.artigo ORDER BY melhor LIMIT 4;
  artigo | melhor | entre_os_20 |                            melhor_paragrafo                            
 --------+--------+-------------+------------------------------------------------------------------------
     117 |  0.120 |           7 | § 5º No caso de estudante gestante, sem complicações obstétricas, o pe
-    119 |  0.140 |           4 | Art. 119. O tratamento excepcional de ofício poderá ser requerido à Pr
-    118 |  0.148 |           1 | Art. 118. Ao estudante em tratamento excepcional poderá ser atribuído 
-     32 |  0.162 |           1 | III- transferência exofficio;
+    119 |  0.141 |           4 | Art. 119. O tratamento excepcional de ofício poderá ser requerido à Pr
+    118 |  0.150 |           1 | Art. 118. Ao estudante em tratamento excepcional poderá ser atribuído 
+     39 |  0.164 |           1 | Art. 39. Considera-se estudante especial aquele que não possui vínculo
 (4 rows)
 
 -- C4. Interação tardia (estilo ColBERT): várias perguntas x vários parágrafos.
@@ -207,9 +207,9 @@ LIMIT 5;
  artigo | soma_maxsim |         por_pergunta         
 --------+-------------+------------------------------
     107 |       0.277 | frequencia=0.147, nota=0.130
-     64 |       0.292 | frequencia=0.158, nota=0.134
-     88 |       0.310 | frequencia=0.140, nota=0.169
-     52 |       0.310 | frequencia=0.160, nota=0.150
-     86 |       0.312 | frequencia=0.163, nota=0.149
+     64 |       0.290 | frequencia=0.157, nota=0.133
+     52 |       0.307 | frequencia=0.160, nota=0.148
+     88 |       0.311 | frequencia=0.143, nota=0.168
+     86 |       0.311 | frequencia=0.162, nota=0.149
 (5 rows)
 

@@ -16,11 +16,11 @@ ORDER BY t.embedding <=> p.embedding
 LIMIT 5;
  artigo |   capitulo   |              titulo_do_capitulo               | distancia 
 --------+--------------+-----------------------------------------------+-----------
-     89 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.142
+     87 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.141
+     89 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.141
      88 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.143
-     87 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.144
      54 | Capítulo III | Da Oferta de Turma, Da Matrícula, Do Cancelam |     0.145
-     90 | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.155
+    115 | Capítulo VI  | Da Exclusão de Estudantes e Das Vagas Remanes |     0.154
 (5 rows)
 
 -- ---------- 2. Junção de vizinhos mais próximos (kNN join) com LATERAL ----------
@@ -38,23 +38,23 @@ ORDER BY p.id, v.distancia;
     pergunta     | artigo | distancia 
 -----------------+--------+-----------
  colacao         |    124 |     0.123
- colacao         |    125 |     0.135
- estagio         |     66 |     0.133
- estagio         |     65 |     0.135
+ colacao         |    125 |     0.134
+ estagio         |     65 |     0.134
+ estagio         |     66 |     0.134
  exclusao        |    115 |     0.125
- exclusao        |     91 |     0.134
- frequencia      |     89 |     0.142
- frequencia      |     88 |     0.143
- gestante        |    117 |     0.113
- gestante        |    117 |     0.113
- nota            |     82 |     0.133
- nota            |    104 |     0.140
+ exclusao        |    106 |     0.134
+ frequencia      |     87 |     0.141
+ frequencia      |     89 |     0.141
+ gestante        |    117 |     0.111
+ gestante        |    117 |     0.112
+ nota            |     82 |     0.132
+ nota            |    104 |     0.138
  reprovacao      |    107 |     0.142
- reprovacao      |    115 |     0.149
+ reprovacao      |    115 |     0.147
  segunda_chamada |     84 |     0.134
- segunda_chamada |     83 |     0.142
- trancamento     |     72 |     0.126
- trancamento     |     73 |     0.128
+ segunda_chamada |     83 |     0.145
+ trancamento     |     72 |     0.128
+ trancamento     |     73 |     0.129
 (18 rows)
 
 -- Plano: laço aninhado; do lado de dentro, o planejador escolhe pelo custo (tabela pequena: Seq Scan + Sort).
@@ -99,12 +99,12 @@ ORDER BY distancia
 LIMIT 6;
  artigo_a | artigo_b | distancia |                      texto_a                       |                      texto_b                       
 ----------+----------+-----------+----------------------------------------------------+----------------------------------------------------
-       70 |       71 |     0.014 | Art. 70. O estudante regularmente matriculado em c | Art. 71. O estudante regularmente matriculado em c
-       75 |       76 |     0.024 | Art. 75. Fica vedado ao estudante regularmente mat | Art. 76. Fica vedado ao estudante regularmente mat
-       89 |       90 |     0.034 | Art. 89. O estudante poderá solicitar revisão de f | Art. 90. O estudante poderá solicitar em até 5 (ci
-       67 |       69 |     0.040 | Art. 67. O estudante poderá, em data prevista no c | Art. 69. Os pedidos de acréscimo de componentes cu
-       43 |       43 |     0.042 | Art. 43. A unidade acadêmica ou unidade acadêmica  | § 4º Quando o componente curricular for de respons
-      120 |      121 |     0.047 | Art. 120. O histórico acadêmico é o documento ofic | Art. 121. O extrato acadêmico é o documento oficia
+       70 |       71 |     0.013 | Art. 70. O estudante regularmente matriculado em c | Art. 71. O estudante regularmente matriculado em c
+       75 |       76 |     0.026 | Art. 75. Fica vedado ao estudante regularmente mat | Art. 76. Fica vedado ao estudante regularmente mat
+       89 |       90 |     0.033 | Art. 89. O estudante poderá solicitar revisão de f | Art. 90. O estudante poderá solicitar em até 5 (ci
+       43 |       43 |     0.041 | Art. 43. A unidade acadêmica ou unidade acadêmica  | § 4º Quando o componente curricular for de respons
+       67 |       69 |     0.042 | Art. 67. O estudante poderá, em data prevista no c | Art. 69. Os pedidos de acréscimo de componentes cu
+       57 |       58 |     0.045 | Art. 57. A média global do curso (MGC) será obtida | Art. 58. A média relativa do estudante será obtida
 (6 rows)
 
 -- Plano: nenhum índice acelera a condição de distância. Hash join e merge join precisam de igualdade; a B-tree,
@@ -114,11 +114,11 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a.id, b.id FROM trechos a JOIN trechos b ON a.id < b.id AND a.embedding <=> b.embedding < 0.06;
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
- Nested Loop (actual rows=22.00 loops=1)
+ Nested Loop (actual rows=19.00 loops=1)
    Buffers: shared hit=39952
    ->  Seq Scan on trechos a (actual rows=142.00 loops=1)
          Buffers: shared hit=23
-   ->  Index Scan using trechos_pkey on trechos b (actual rows=0.15 loops=142)
+   ->  Index Scan using trechos_pkey on trechos b (actual rows=0.13 loops=142)
          Index Cond: (id > a.id)
          Filter: ((a.embedding <=> embedding) < '0.06'::double precision)
          Rows Removed by Filter: 70
@@ -158,8 +158,8 @@ CROSS JOIN LATERAL (SELECT b.id, b.embedding FROM trechos b WHERE b.id <> a.id
 WHERE a.embedding <=> v.embedding < 0.06;
         forma         | pares 
 ----------------------+-------
- força bruta (exata)  |    22
- LATERAL k=3 com HNSW |    22
+ força bruta (exata)  |    19
+ LATERAL k=3 com HNSW |    19
 (2 rows)
 
 RESET enable_seqscan;
@@ -180,9 +180,9 @@ JOIN capitulos c ON c.capitulo = ce.capitulo
 ORDER BY p.id;
     pergunta     |   capitulo   |             capitulo_mais_proximo             | distancia 
 -----------------+--------------+-----------------------------------------------+-----------
- colacao         | Capítulo IX  | Da Integralização Curricular e do Prazo de In |     0.125
+ colacao         | Capítulo IX  | Da Integralização Curricular e do Prazo de In |     0.124
  estagio         | Capítulo I   | Da Organização dos Cursos de Graduação        |     0.118
- exclusao        | Capítulo II  | Do Ingresso e do Vínculo do Estudante Regular |     0.107
+ exclusao        | Capítulo II  | Do Ingresso e do Vínculo do Estudante Regular |     0.108
  frequencia      | Capítulo IV  | Da Avaliação, Da Segunda Chamada de Avaliação |     0.129
  gestante        | Capítulo VII | Do Tratamento Excepcional e Do Tratamento Exc |     0.102
  nota            | Capítulo III | Da Oferta de Turma, Da Matrícula, Do Cancelam |     0.121
