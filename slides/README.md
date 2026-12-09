@@ -1,1 +1,1 @@
-Fonte dos slides e o PDF final enviado na Plataforma Turing. Veja o README na raiz.
+PDF final da apresentação (o mesmo enviado na Plataforma Turing). Os slides foram montados num deck compartilhado do grupo. Veja o README na raiz.
